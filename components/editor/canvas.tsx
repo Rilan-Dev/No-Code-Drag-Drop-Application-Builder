@@ -8,7 +8,13 @@ import { initialComponents } from "@/lib/initial-components"
 import { cn } from "@/lib/utils"
 import { TransformWrapper, TransformComponent } from "react-zoom-pan-pinch"
 import type React from "react"
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu"
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+  ContextMenuSeparator,
+} from "@/components/ui/context-menu"
 import {
   Trash2,
   Copy,
@@ -21,7 +27,6 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
-  Edit,
 } from "lucide-react"
 
 export function Canvas() {
@@ -36,6 +41,7 @@ export function Canvas() {
     isDragging,
     setIsDragging,
     moveComponent,
+    showPropertiesPanel,
   } = useEditor()
   const [canvasSize, setCanvasSize] = useState({ width: 1200, height: 800 })
 
@@ -111,7 +117,13 @@ export function Canvas() {
       >
         {({ zoomIn, zoomOut, resetTransform }) => (
           <>
-            <div className="absolute top-4 right-4 z-10 flex gap-2">
+            {/* Reposition zoom controls to avoid overlap with properties panel */}
+            <div
+              className={cn(
+                "absolute bottom-4 right-4 z-10 flex gap-2 bg-white/80 backdrop-blur-sm p-1 rounded-md shadow-sm",
+                showPropertiesPanel && "right-[340px]", // Move controls when properties panel is open
+              )}
+            >
               <button
                 onClick={() => zoomIn(0.1)}
                 className="h-8 w-8 flex items-center justify-center bg-white rounded-md shadow-sm hover:bg-gray-100"
@@ -197,8 +209,8 @@ function ComponentRenderer({
   const componentDef = initialComponents[component.type]
   const componentRef = useRef<HTMLDivElement>(null)
   const [isDraggingHandle, setIsDraggingHandle] = useState(false)
-  const [showEditIcon, setShowEditIcon] = useState(false)
   const [isKeyboardMoving, setIsKeyboardMoving] = useState(false)
+  const [moveStatus, setMoveStatus] = useState<string | null>(null)
 
   // Find child components
   const childComponents = allComponents.filter((c) => c.parentId === component.id)
@@ -271,15 +283,9 @@ function ComponentRenderer({
     return null
   }
 
-  // This function is intentionally empty to prevent selection on click
+  // Handle click to select component
   const handleClick = (e: React.MouseEvent) => {
     e.stopPropagation()
-    // We don't select the component on click anymore
-  }
-
-  const handleEditClick = (e: React.MouseEvent) => {
-    e.stopPropagation()
-    e.preventDefault()
     selectComponent(component.id)
   }
 
@@ -306,79 +312,115 @@ function ComponentRenderer({
     })
   }
 
-  const handleMoveUp = () => {
-    reorderComponent(component.id, "up")
-  }
+  const handleMove = (direction: "up" | "down" | "left" | "right") => {
+    try {
+      setMoveStatus(`Moving ${direction}...`)
+      reorderComponent(component.id, direction)
 
-  const handleMoveDown = () => {
-    reorderComponent(component.id, "down")
-  }
+      // Show success message briefly
+      setTimeout(() => {
+        setMoveStatus(null)
+      }, 1000)
+    } catch (error) {
+      console.error(`Error moving component ${direction}:`, error)
+      setMoveStatus(`Failed to move ${direction}`)
 
-  const handleMoveLeft = () => {
-    reorderComponent(component.id, "left")
-  }
-
-  const handleMoveRight = () => {
-    reorderComponent(component.id, "right")
+      setTimeout(() => {
+        setMoveStatus(null)
+      }, 1000)
+    }
   }
 
   // Add keyboard shortcuts for moving components
+  const handleKeyDown = (e: KeyboardEvent) => {
+    // Only handle keyboard shortcuts if this component is selected
+    if (selectedComponentId !== component.id) return
+
+    // Prevent default browser behavior for these keys
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+      e.preventDefault()
+      setIsKeyboardMoving(true)
+    }
+
+    // Handle arrow keys with Ctrl/Cmd key pressed
+    if (e.ctrlKey || e.metaKey) {
+      switch (e.key) {
+        case "ArrowUp":
+          handleMove("up")
+          break
+        case "ArrowDown":
+          handleMove("down")
+          break
+        case "ArrowLeft":
+          handleMove("left")
+          break
+        case "ArrowRight":
+          handleMove("right")
+          break
+      }
+    }
+  }
+
+  const handleKeyUp = (e: KeyboardEvent) => {
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+      setIsKeyboardMoving(false)
+    }
+  }
+
+  const isSelected = selectedComponentId === component.id
+  // Add keyboard shortcuts for moving components
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Only handle keyboard shortcuts if this component is selected
-      if (selectedComponentId !== component.id) return
+      if (!isSelected) return
 
-      // Prevent default browser behavior for these keys
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
         e.preventDefault()
-        setIsKeyboardMoving(true)
       }
 
-      // Handle arrow keys with Ctrl/Cmd key pressed
       if (e.ctrlKey || e.metaKey) {
         switch (e.key) {
           case "ArrowUp":
-            handleMoveUp()
+            handleMove("up")
             break
           case "ArrowDown":
-            handleMoveDown()
+            handleMove("down")
             break
           case "ArrowLeft":
-            handleMoveLeft()
+            handleMove("left")
             break
           case "ArrowRight":
-            handleMoveRight()
+            handleMove("right")
             break
         }
       }
     }
 
+    window.addEventListener("keydown", handleKeyDown)
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown)
+    }
+  }, [isSelected, handleMove])
+
+  useEffect(() => {
     const handleKeyUp = (e: KeyboardEvent) => {
+      if (!isSelected) return
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
         setIsKeyboardMoving(false)
       }
     }
 
-    // Add event listener if this component is selected
-    window.addEventListener("keydown", handleKeyDown)
     window.addEventListener("keyup", handleKeyUp)
-
-    // Clean up
     return () => {
-      window.removeEventListener("keydown", handleKeyDown)
       window.removeEventListener("keyup", handleKeyUp)
     }
-  }, [selectedComponentId, component.id, handleMoveUp, handleMoveDown, handleMoveLeft, handleMoveRight])
+  }, [isSelected, setIsKeyboardMoving])
 
   // Render the component based on its type
   const renderComponent = () => {
-    const isSelected = selectedComponentId === component.id
     const showDropIndicator = isOverDrop && canDrop && componentDef.allowChildren
 
     const commonProps = {
       onClick: handleClick,
-      onMouseEnter: () => setShowEditIcon(true),
-      onMouseLeave: () => setShowEditIcon(false),
       className: cn(
         isSelected && "ring-2 ring-primary",
         showDropIndicator && "ring-2 ring-green-500 bg-green-50",
@@ -626,19 +668,10 @@ function ComponentRenderer({
           <Move className="h-3 w-3" />
         </div>
 
-        {/* Edit icon */}
-        {showEditIcon && (
-          <div
-            className="absolute top-0 right-0 w-6 h-6 bg-blue-500 text-white rounded-full flex items-center justify-center z-10 cursor-pointer transform translate-x-1/2 -translate-y-1/2"
-            onClick={handleEditClick}
-            style={{
-              // Ensure the icon stays within the component's boundaries
-              right: 0,
-              top: 0,
-              pointerEvents: "auto",
-            }}
-          >
-            <Edit className="h-3 w-3" />
+        {/* Move status indicator */}
+        {moveStatus && (
+          <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-black bg-opacity-75 text-white px-3 py-1 rounded z-50">
+            {moveStatus}
           </div>
         )}
       </div>
@@ -650,7 +683,7 @@ function ComponentRenderer({
     <ContextMenu>
       <ContextMenuTrigger onContextMenu={handleContextMenu}>{renderComponent()}</ContextMenuTrigger>
       <ContextMenuContent className="w-64">
-        <ContextMenuItem onClick={handleEditClick}>
+        <ContextMenuItem onClick={handleClick}>
           <Settings className="mr-2 h-4 w-4" />
           Edit Properties
         </ContextMenuItem>
@@ -663,20 +696,26 @@ function ComponentRenderer({
           Delete
         </ContextMenuItem>
 
-        <ContextMenuItem onClick={handleMoveUp}>
+        <ContextMenuSeparator />
+
+        <ContextMenuItem onClick={() => handleMove("up")} className="bg-blue-50 hover:bg-blue-100">
           <ArrowUp className="mr-2 h-4 w-4" />
-          Move Up
+          <span className="font-medium">Move Up</span>
         </ContextMenuItem>
-        <ContextMenuItem onClick={handleMoveDown}>
+        <ContextMenuItem onClick={() => handleMove("down")} className="bg-blue-50 hover:bg-blue-100">
           <ArrowDown className="mr-2 h-4 w-4" />
-          Move Down
+          <span className="font-medium">Move Down</span>
         </ContextMenuItem>
-        <ContextMenuItem onClick={handleMoveLeft}>
+
+        <ContextMenuSeparator />
+
+        <ContextMenuItem onClick={() => handleMove("left")} className="bg-blue-50 hover:bg-blue-100">
           <ArrowLeft className="mr-2 h-4 w-4" />
-          Move Left
+          <span className="font-medium">Move Left</span>
         </ContextMenuItem>
-        <ContextMenuItem onClick={handleMoveRight}>
+        <ContextMenuItem onClick={() => handleMove("right")} className="bg-blue-50 hover:bg-blue-100">
           <ArrowRight className="mr-2 h-4 w-4" />
+          <span className="font-medium">Move Right</span>
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>

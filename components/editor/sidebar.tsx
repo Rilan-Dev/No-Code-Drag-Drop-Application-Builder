@@ -4,13 +4,15 @@ import type React from "react"
 
 import { useState, useEffect } from "react"
 import { useEditor } from "./editor-provider"
-import { initialComponents } from "@/lib/initial-components"
+import { componentAPI, handleAPIError } from "@/lib/api-client"
+import type { ComponentDefinition } from "@/types/editor"
 import { useDrag } from "react-dnd"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
+import { toast } from "@/components/ui/use-toast"
 import {
   Search,
   Layout,
@@ -35,6 +37,9 @@ import {
   PanelLeft,
   ChevronLeft,
   ChevronRight,
+  FileCode,
+  RefreshCw,
+  Loader2,
 } from "lucide-react"
 
 const iconMap: Record<string, React.ReactNode> = {
@@ -59,6 +64,7 @@ const iconMap: Record<string, React.ReactNode> = {
   "bar-chart-2": <BarChart2 className="h-4 w-4" />,
   minus: <Minus className="h-4 w-4" />,
   badge: <Square className="h-4 w-4" />,
+  code: <FileCode className="h-4 w-4" />,
 }
 
 export function Sidebar() {
@@ -66,9 +72,36 @@ export function Sidebar() {
   const [searchTerm, setSearchTerm] = useState("")
   const [isCollapsed, setIsCollapsed] = useState(false)
   const [isMobileOpen, setIsMobileOpen] = useState(false)
+  const [components, setComponents] = useState<ComponentDefinition[]>([])
+  const [loading, setLoading] = useState(false)
+
+  // Load components from API
+  const loadComponents = async () => {
+    setLoading(true)
+    try {
+      const response = await componentAPI.getAll()
+      if (response.success) {
+        setComponents(response.data)
+      }
+    } catch (error) {
+      handleAPIError(error)
+      toast({
+        title: "Error",
+        description: "Failed to load components",
+        variant: "destructive",
+      })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // Load components on mount
+  useEffect(() => {
+    loadComponents()
+  }, [])
 
   // Group components by category
-  const componentsByCategory = Object.values(initialComponents).reduce(
+  const componentsByCategory = components.reduce(
     (acc, component) => {
       if (!acc[component.category]) {
         acc[component.category] = []
@@ -76,11 +109,11 @@ export function Sidebar() {
       acc[component.category].push(component)
       return acc
     },
-    {} as Record<string, (typeof initialComponents)[keyof typeof initialComponents][]>,
+    {} as Record<string, ComponentDefinition[]>,
   )
 
   // Filter components by search term
-  const filterComponents = (components: (typeof initialComponents)[keyof typeof initialComponents][]) => {
+  const filterComponents = (components: ComponentDefinition[]) => {
     if (!searchTerm) return components
     return components.filter((component) => component.label.toLowerCase().includes(searchTerm.toLowerCase()))
   }
@@ -91,9 +124,14 @@ export function Sidebar() {
         {!isCollapsed && (
           <>
             <h2 className="text-lg font-semibold">Components</h2>
-            <Button variant="ghost" size="icon" onClick={() => setIsCollapsed(true)} className="hidden md:flex">
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
+            <div className="flex gap-1">
+              <Button variant="ghost" size="icon" onClick={loadComponents} disabled={loading} title="Refresh">
+                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+              </Button>
+              <Button variant="ghost" size="icon" onClick={() => setIsCollapsed(true)} className="hidden md:flex">
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+            </div>
           </>
         )}
         {isCollapsed && (
@@ -118,7 +156,7 @@ export function Sidebar() {
           </div>
 
           <Tabs defaultValue="all" className="flex-1 flex flex-col overflow-hidden">
-            <TabsList className="grid grid-cols-5 mx-4 mt-2 shrink-0">
+            <TabsList className="grid grid-cols-6 mx-4 mt-2 shrink-0">
               <TabsTrigger value="all" className="text-xs">
                 All
               </TabsTrigger>
@@ -134,24 +172,33 @@ export function Sidebar() {
               <TabsTrigger value="nav" className="text-xs">
                 Nav
               </TabsTrigger>
+              <TabsTrigger value="custom" className="text-xs">
+                Custom
+              </TabsTrigger>
             </TabsList>
 
             <div className="flex-1 overflow-hidden">
               <TabsContent value="all" className="m-0 h-full">
                 <ScrollArea className="h-full">
                   <div className="p-1">
-                    {Object.entries(componentsByCategory).map(([category, components]) => (
-                      <div key={category} className="mb-4">
-                        <h3 className="text-sm font-medium text-muted-foreground px-4 py-2 sticky top-0 bg-background">
-                          {category}
-                        </h3>
-                        <div className="space-y-1 px-1">
-                          {filterComponents(components).map((component) => (
-                            <DraggableComponent key={component.type} component={component} />
-                          ))}
-                        </div>
+                    {loading ? (
+                      <div className="flex items-center justify-center py-8">
+                        <Loader2 className="h-6 w-6 animate-spin" />
                       </div>
-                    ))}
+                    ) : (
+                      Object.entries(componentsByCategory).map(([category, components]) => (
+                        <div key={category} className="mb-4">
+                          <h3 className="text-sm font-medium text-muted-foreground px-4 py-2 sticky top-0 bg-background">
+                            {category}
+                          </h3>
+                          <div className="space-y-1 px-1">
+                            {filterComponents(components).map((component) => (
+                              <DraggableComponent key={component.type} component={component} />
+                            ))}
+                          </div>
+                        </div>
+                      ))
+                    )}
                   </div>
                 </ScrollArea>
               </TabsContent>
@@ -198,6 +245,23 @@ export function Sidebar() {
                   </div>
                 </ScrollArea>
               </TabsContent>
+
+              <TabsContent value="custom" className="m-0 h-full">
+                <ScrollArea className="h-full">
+                  <div className="space-y-1 px-1 p-1">
+                    {filterComponents(componentsByCategory["Custom"] || []).map((component) => (
+                      <DraggableComponent key={component.type} component={component} />
+                    ))}
+                  </div>
+                  {(componentsByCategory["Custom"] || []).length === 0 && (
+                    <div className="p-4 text-center text-muted-foreground">
+                      <FileCode className="h-12 w-12 mx-auto mb-2 opacity-20" />
+                      <p>No custom components yet</p>
+                      <p className="text-xs mt-1">Use the API to add custom components</p>
+                    </div>
+                  )}
+                </ScrollArea>
+              </TabsContent>
             </div>
           </Tabs>
         </>
@@ -206,11 +270,9 @@ export function Sidebar() {
       {isCollapsed && (
         <ScrollArea className="flex-1">
           <div className="p-2 space-y-2">
-            {Object.values(initialComponents)
-              .slice(0, 10)
-              .map((component) => (
-                <DraggableComponent key={component.type} component={component} collapsed />
-              ))}
+            {components.slice(0, 10).map((component) => (
+              <DraggableComponent key={component.type} component={component} collapsed />
+            ))}
           </div>
         </ScrollArea>
       )}
@@ -247,12 +309,11 @@ function DraggableComponent({
   component,
   collapsed = false,
 }: {
-  component: (typeof initialComponents)[keyof typeof initialComponents]
+  component: ComponentDefinition
   collapsed?: boolean
 }) {
   const { addComponent, setIsDragging } = useEditor()
 
-  // Fix the syntax error in the useDrag implementation
   const [{ isDragging }, drag] = useDrag({
     type: "COMPONENT",
     item: {

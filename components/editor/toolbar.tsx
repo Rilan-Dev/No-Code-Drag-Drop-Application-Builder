@@ -13,12 +13,14 @@ import {
   Save,
   Download,
   Trash2,
+  Settings,
 } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { Input } from "@/components/ui/input"
 import { useState } from "react"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
+import { APIComponentManager } from "./api-component-manager"
 
 export function Toolbar() {
   const { mode, setMode, pages, currentPageId, addPage, switchPage, selectedComponentId, removeComponent, history } =
@@ -26,6 +28,7 @@ export function Toolbar() {
 
   const [newPageDialogOpen, setNewPageDialogOpen] = useState(false)
   const [newPageName, setNewPageName] = useState("")
+  const [componentManagerOpen, setComponentManagerOpen] = useState(false)
 
   const handleAddPage = () => {
     if (newPageName.trim()) {
@@ -152,6 +155,17 @@ export function Toolbar() {
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger asChild>
+              <Button variant="outline" size="icon" onClick={() => setComponentManagerOpen(true)}>
+                <Settings className="h-4 w-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Component Manager</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
               <Button variant="outline" size="icon">
                 <Save className="h-4 w-4" />
               </Button>
@@ -186,6 +200,17 @@ export function Toolbar() {
             </Button>
             <Button onClick={handleAddPage}>Add Page</Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={componentManagerOpen} onOpenChange={setComponentManagerOpen}>
+        <DialogContent className="max-w-6xl max-h-[90vh] overflow-hidden">
+          <DialogHeader>
+            <DialogTitle>Component Manager</DialogTitle>
+          </DialogHeader>
+          <div className="flex-1 overflow-hidden">
+            <APIComponentManager />
+          </div>
         </DialogContent>
       </Dialog>
     </div>

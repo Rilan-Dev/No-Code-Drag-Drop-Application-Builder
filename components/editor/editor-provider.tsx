@@ -2,10 +2,10 @@
 
 import type React from "react"
 
-import { createContext, useContext, useState, useCallback, useRef, type ReactNode } from "react"
+import { createContext, useContext, useState, useCallback, useRef, type ReactNode, useEffect } from "react"
 import { v4 as uuidv4 } from "uuid"
-import type { ComponentData, EditorMode, PageData } from "@/types/editor"
-import { initialComponents } from "@/lib/initial-components"
+import type { ComponentData, EditorMode, PageData, ComponentDefinition } from "@/types/editor"
+import { componentAPI } from "@/lib/api-client"
 
 interface EditorContextType {
   mode: EditorMode
@@ -35,6 +35,10 @@ interface EditorContextType {
   }
   showPropertiesPanel: boolean
   setShowPropertiesPanel: (show: boolean) => void
+  customComponents: ComponentDefinition[]
+  setCustomComponents: (components: ComponentDefinition[]) => void
+  addCustomComponent: (component: ComponentDefinition) => void
+  updateCanvasFromCode: (components: ComponentData[]) => void
 }
 
 const EditorContext = createContext<EditorContextType | undefined>(undefined)
@@ -53,16 +57,69 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   const [components, setComponents] = useState<ComponentData[]>([])
   const [selectedComponentId, setSelectedComponentId] = useState<string | null>(null)
 
+  // Custom components from API
+  const [customComponents, setCustomComponents] = useState<ComponentDefinition[]>([])
+
   // History management
   const [history, setHistory] = useState<ComponentData[][]>([])
   const [historyIndex, setHistoryIndex] = useState(-1)
 
   const canvasRef = useRef<HTMLDivElement>(null)
 
+  // Load components from API on mount
+  useEffect(() => {
+    const loadComponents = async () => {
+      try {
+        const response = await componentAPI.getAll()
+        if (response.success) {
+          setCustomComponents(response.data)
+        }
+      } catch (error) {
+        console.error("Failed to load components:", error)
+      }
+    }
+    loadComponents()
+  }, [])
+
+  // Add custom component
+  const addCustomComponent = useCallback((component: ComponentDefinition) => {
+    setCustomComponents((prev) => [...prev, component])
+  }, [])
+
+  // Update canvas from code
+  const updateCanvasFromCode = useCallback(
+    (newComponents: ComponentData[]) => {
+      setComponents((prev) => {
+        // Keep components from other pages
+        const otherPageComponents = prev.filter((c) => c.pageId !== currentPageId)
+
+        // Make sure all new components have the current page ID
+        const updatedNewComponents = newComponents.map((c) => ({
+          ...c,
+          pageId: currentPageId,
+        }))
+
+        // Combine with new components
+        const updatedComponents = [...otherPageComponents, ...updatedNewComponents]
+
+        // Add to history
+        const newHistory = history.slice(0, historyIndex + 1)
+        newHistory.push([...updatedComponents])
+        setHistory(newHistory)
+        setHistoryIndex(newHistory.length - 1)
+
+        return updatedComponents
+      })
+    },
+    [currentPageId, history, historyIndex],
+  )
+
   // Add component to the canvas
   const addComponent = useCallback(
     (type: string, parentId: string | null = null) => {
-      const componentDef = initialComponents[type]
+      // Find component definition from API-loaded components
+      const componentDef = customComponents.find((c) => c.type === type)
+
       if (!componentDef) {
         console.error(`Component type ${type} not found`)
         return ""
@@ -100,7 +157,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
 
       return newComponentId
     },
-    [currentPageId, history, historyIndex],
+    [currentPageId, history, historyIndex, customComponents],
   )
 
   // Move component to a new parent
@@ -149,7 +206,10 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       setComponents((prev) => {
         // Find the component to reorder
         const component = prev.find((c) => c.id === id)
-        if (!component) return prev
+        if (!component) {
+          console.error(`Component with id ${id} not found for reordering`)
+          return prev
+        }
 
         // Create a new array to hold the updated components
         let updatedComponents = [...prev]
@@ -157,11 +217,21 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         // If component has a parent, reorder within the parent's children
         if (component.parentId) {
           const parent = prev.find((c) => c.id === component.parentId)
-          if (!parent) return prev
+          if (!parent) {
+            console.error(`Parent component with id ${component.parentId} not found`)
+            return prev
+          }
 
           // Get the index of the component in the parent's children array
           const index = parent.children.indexOf(id)
-          if (index === -1) return prev
+          if (index === -1) {
+            console.error(`Component id ${id} not found in parent's children`)
+            return prev
+          }
+
+          console.log(
+            `Reordering component ${id} in parent ${parent.id}, current index: ${index}, direction: ${direction}`,
+          )
 
           // Create a new children array for the parent
           const newChildren = [...parent.children]
@@ -169,17 +239,24 @@ export function EditorProvider({ children }: { children: ReactNode }) {
           // Reorder based on direction
           if ((direction === "up" || direction === "left") && index > 0) {
             // Move up/left: swap with the previous component
+            console.log(`Moving component ${id} up/left from index ${index} to ${index - 1}`)
             ;[newChildren[index], newChildren[index - 1]] = [newChildren[index - 1], newChildren[index]]
           } else if ((direction === "down" || direction === "right") && index < newChildren.length - 1) {
             // Move down/right: swap with the next component
+            console.log(`Moving component ${id} down/right from index ${index} to ${index + 1}`)
             ;[newChildren[index], newChildren[index + 1]] = [newChildren[index + 1], newChildren[index]]
           } else {
             // No change needed
+            console.log(
+              `Cannot move component ${id} ${direction}, already at the ${direction === "up" || direction === "left" ? "top/left" : "bottom/right"}`,
+            )
             return prev
           }
 
           // Update the parent's children array
           updatedComponents = updatedComponents.map((c) => (c.id === parent.id ? { ...c, children: newChildren } : c))
+
+          console.log(`Updated parent's children:`, newChildren)
         }
         // If component is at the root level, reorder among root components for the current page
         else {
@@ -188,7 +265,12 @@ export function EditorProvider({ children }: { children: ReactNode }) {
 
           // Find the index of the component in the root components
           const index = rootComponents.findIndex((c) => c.id === id)
-          if (index === -1) return prev
+          if (index === -1) {
+            console.error(`Component id ${id} not found in root components`)
+            return prev
+          }
+
+          console.log(`Reordering root component ${id}, current index: ${index}, direction: ${direction}`)
 
           // Create a new array of root components
           const newRootComponents = [...rootComponents]
@@ -196,18 +278,23 @@ export function EditorProvider({ children }: { children: ReactNode }) {
           // Reorder based on direction
           if ((direction === "up" || direction === "left") && index > 0) {
             // Move up/left: swap with the previous component
+            console.log(`Moving root component ${id} up/left from index ${index} to ${index - 1}`)
             ;[newRootComponents[index], newRootComponents[index - 1]] = [
               newRootComponents[index - 1],
               newRootComponents[index],
             ]
           } else if ((direction === "down" || direction === "right") && index < newRootComponents.length - 1) {
             // Move down/right: swap with the next component
+            console.log(`Moving root component ${id} down/right from index ${index} to ${index + 1}`)
             ;[newRootComponents[index], newRootComponents[index + 1]] = [
               newRootComponents[index + 1],
               newRootComponents[index],
             ]
           } else {
             // No change needed
+            console.log(
+              `Cannot move root component ${id} ${direction}, already at the ${direction === "up" || direction === "left" ? "top/left" : "bottom/right"}`,
+            )
             return prev
           }
 
@@ -216,6 +303,11 @@ export function EditorProvider({ children }: { children: ReactNode }) {
             ...prev.filter((c) => c.parentId || c.pageId !== currentPageId), // Keep all non-root components and components from other pages
             ...newRootComponents, // Add the reordered root components
           ]
+
+          console.log(
+            `Updated root components:`,
+            newRootComponents.map((c) => c.id),
+          )
         }
 
         // Add to history
@@ -224,7 +316,8 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         setHistory(newHistory)
         setHistoryIndex(newHistory.length - 1)
 
-        return updatedComponents
+        // Force a re-render by creating a new array
+        return [...updatedComponents]
       })
     },
     [history, historyIndex, currentPageId],
@@ -384,6 +477,10 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     },
     showPropertiesPanel,
     setShowPropertiesPanel,
+    customComponents,
+    setCustomComponents,
+    addCustomComponent,
+    updateCanvasFromCode,
   }
 
   return <EditorContext.Provider value={value}>{children}</EditorContext.Provider>

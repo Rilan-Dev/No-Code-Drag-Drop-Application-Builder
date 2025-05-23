@@ -1,15 +1,48 @@
 "use client"
 
 import { useEditor } from "./editor-provider"
-import { useState } from "react"
-import { ScrollArea } from "@/components/ui/scroll-area"
+import { useState, useRef } from "react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
-import { Play, Copy } from "lucide-react"
+import { Play, Copy, Save, Plus } from "lucide-react"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Checkbox } from "@/components/ui/checkbox"
+import { toast } from "@/components/ui/use-toast"
+import Editor, { type Monaco } from "@monaco-editor/react"
+import type { editor } from "monaco-editor"
+import { parseJSX } from "@/lib/jsx-parser"
+import { initialComponents } from "@/lib/initial-components"
 
 export function CodeEditor() {
-  const { components, pages, currentPageId } = useEditor()
+  const { components, pages, currentPageId, addCustomComponent, updateCanvasFromCode, customComponents } = useEditor()
+
   const [activeTab, setActiveTab] = useState("jsx")
+  const [editorTheme, setEditorTheme] = useState("vs-dark")
+  const [editorOptions, setEditorOptions] = useState({
+    minimap: { enabled: true },
+    lineNumbers: "on",
+    wordWrap: "on",
+    folding: true,
+    fontSize: 14,
+    tabSize: 2,
+    automaticLayout: true,
+    scrollBeyondLastLine: false,
+  })
+
+  const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null)
+  const monacoRef = useRef<Monaco | null>(null)
+
+  const [newComponentDialog, setNewComponentDialog] = useState(false)
+  const [newComponentData, setNewComponentData] = useState({
+    name: "",
+    category: "UI",
+    icon: "square",
+    allowChildren: false,
+  })
+  const [extractedCode, setExtractedCode] = useState("")
 
   // Generate JSX code from components
   const generateJSX = () => {
@@ -138,30 +171,30 @@ export function CodeEditor() {
             `\n${indentStr}  </tbody>\n` +
             `${indentStr}</table>`
           )
-        case "List":
-          return (
-            `${indentStr}<ul className="${component.props.className || ""}">\n` +
-            childComponents.map((child) => generateComponentJSX(child, indent + 1)).join("\n") +
-            `\n${indentStr}</ul>`
-          )
-        case "ProgressBar":
-          return (
-            `${indentStr}<div className="${component.props.className || ""}">\n` +
-            `${indentStr}  <div className="h-full bg-primary" style={{ width: '${component.props.value || 50}%' }}></div>\n` +
-            `${indentStr}</div>`
-          )
-        case "Checkbox":
-          return `${indentStr}<input type="checkbox" className="${component.props.className || ""}" ${component.props.checked ? "checked" : ""} />`
-        case "Select":
-          return (
-            `${indentStr}<select className="${component.props.className || ""}">\n` +
-            `${indentStr}  <option value="">Select an option</option>\n` +
-            `${indentStr}  <option value="option1">Option 1</option>\n` +
-            `${indentStr}  <option value="option2">Option 2</option>\n` +
-            `${indentStr}  <option value="option3">Option 3</option>\n` +
-            `${indentStr}</select>`
-          )
         default:
+          // Handle custom components
+          const customComponent = customComponents.find((c) => c.type === component.type)
+          if (customComponent) {
+            if (customComponent.allowChildren) {
+              return (
+                `${indentStr}<${component.type} className="${component.props.className || ""}">\n` +
+                childComponents.map((child) => generateComponentJSX(child, indent + 1)).join("\n") +
+                `\n${indentStr}</${component.type}>`
+              )
+            } else {
+              // Generate props string
+              const propsString = Object.entries(component.props)
+                .filter(([key]) => key !== "className")
+                .map(([key, value]) => {
+                  if (typeof value === "string") return `${key}="${value}"`
+                  return `${key}={${JSON.stringify(value)}}`
+                })
+                .join(" ")
+
+              return `${indentStr}<${component.type} className="${component.props.className || ""}" ${propsString} />`
+            }
+          }
+
           return `${indentStr}<div>Unknown component: ${component.type}</div>`
       }
     }
@@ -265,6 +298,21 @@ export function CodeEditor() {
       code += "// import { Input } from '@/components/ui/input'\n\n"
     }
 
+    // Add imports for custom components
+    const customComponentTypes = currentPageComponents
+      .map((c) => c.type)
+      .filter(
+        (type) => !Object.keys(initialComponents).includes(type) && customComponents.some((cc) => cc.type === type),
+      )
+
+    if (customComponentTypes.length > 0) {
+      code += "// Import custom components\n"
+      customComponentTypes.forEach((type) => {
+        code += `import { ${type} } from '@/components/custom/${type.toLowerCase()}'\n`
+      })
+      code += "\n"
+    }
+
     code += "export default function " + pageName.replace(/\s+/g, "") + "() {\n"
     code += "  return (\n"
     code += '    <div className="container mx-auto py-8">\n'
@@ -340,15 +388,195 @@ export function CodeEditor() {
             `\n${indentStr}</nav>`
           )
         default:
+          // Handle custom components
+          const customComponent = customComponents.find((c) => c.type === component.type)
+          if (customComponent) {
+            if (customComponent.allowChildren) {
+              return (
+                `${indentStr}<${component.type} className="${component.props.className || ""}">\n` +
+                childComponents.map((child) => generateComponentJSX(child, indent + 1)).join("\n") +
+                `\n${indentStr}</${component.type}>`
+              )
+            } else {
+              // Generate props string
+              const propsString = Object.entries(component.props)
+                .filter(([key]) => key !== "className")
+                .map(([key, value]) => {
+                  if (typeof value === "string") return `${key}="${value}"`
+                  return `${key}={${JSON.stringify(value)}}`
+                })
+                .join(" ")
+
+              return `${indentStr}<${component.type} className="${component.props.className || ""}" ${propsString} />`
+            }
+          }
+
           return `${indentStr}<div className="${component.props.className || ""}">${component.type}</div>`
       }
     }
 
     const rootComponents = currentPageComponents.filter((c) => !c.parentId)
     code += rootComponents.map((component) => generateComponentJSX(component, 3)).join("\n")
-    code += "\n    </div>\n  )\n}\n"
+    code += "\n    </div>\n  )\n"
+    code += "}\n"
 
     return code
+  }
+
+  // Handle editor mount
+  const handleEditorDidMount = (editor: editor.IStandaloneCodeEditor, monaco: Monaco) => {
+    editorRef.current = editor
+    monacoRef.current = monaco
+
+    // Set up JSX/TSX language features
+    monaco.languages.typescript.typescriptDefaults.setCompilerOptions({
+      jsx: monaco.languages.typescript.JsxEmit.React,
+      jsxFactory: "React.createElement",
+      reactNamespace: "React",
+      allowNonTsExtensions: true,
+      allowJs: true,
+      target: monaco.languages.typescript.ScriptTarget.Latest,
+    })
+
+    // Add custom intellisense for components
+    const componentNames = Object.keys(initialComponents)
+    const customComponentNames = customComponents.map((c) => c.type)
+    const allComponentNames = [...componentNames, ...customComponentNames]
+
+    monaco.languages.registerCompletionItemProvider("typescript", {
+      provideCompletionItems: (model, position) => {
+        const word = model.getWordUntilPosition(position)
+        const range = {
+          startLineNumber: position.lineNumber,
+          endLineNumber: position.lineNumber,
+          startColumn: word.startColumn,
+          endColumn: word.endColumn,
+        }
+
+        return {
+          suggestions: allComponentNames.map((name) => ({
+            label: name,
+            kind: monaco.languages.CompletionItemKind.Class,
+            insertText: `<${name}></${name}>`,
+            range,
+          })),
+        }
+      },
+    })
+  }
+
+  // Handle code changes
+  const handleCodeChange = (value: string | undefined) => {
+    if (!value) return
+
+    // We'll use this value when applying changes to the canvas
+    setExtractedCode(value)
+  }
+
+  // Apply code changes to canvas
+  const applyCodeToCanvas = () => {
+    try {
+      if (!extractedCode) return
+
+      // Parse the JSX code and update the canvas
+      const components = parseJSX(extractedCode, currentPageId)
+
+      if (components.length === 0) {
+        toast({
+          title: "No components found",
+          description: "Could not find any components in your code. Make sure your JSX is valid.",
+          variant: "destructive",
+        })
+        return
+      }
+
+      updateCanvasFromCode(components)
+
+      toast({
+        title: "Code applied to canvas",
+        description: "Your code changes have been applied to the canvas",
+      })
+    } catch (error) {
+      console.error("Error applying code to canvas:", error)
+      toast({
+        title: "Error applying code",
+        description: "There was an error applying your code to the canvas. Check the console for details.",
+        variant: "destructive",
+      })
+    }
+  }
+
+  // Extract component from code
+  const extractComponent = () => {
+    if (!editorRef.current) return
+
+    const selection = editorRef.current.getSelection()
+    if (!selection) return
+
+    const selectedText = editorRef.current.getModel()?.getValueInRange(selection)
+    if (!selectedText) return
+
+    // Check if the selected text contains a valid component
+    if (!selectedText.trim().startsWith("<") || !selectedText.trim().endsWith(">")) {
+      toast({
+        title: "Invalid selection",
+        description: "Please select a valid JSX component",
+        variant: "destructive",
+      })
+      return
+    }
+
+    setExtractedCode(selectedText)
+    setNewComponentDialog(true)
+  }
+
+  // Add new custom component
+  const addNewComponent = () => {
+    try {
+      if (!extractedCode || !newComponentData.name) {
+        toast({
+          title: "Missing information",
+          description: "Component name and code are required",
+          variant: "destructive",
+        })
+        return
+      }
+
+      // Create a new component definition
+      const componentType = newComponentData.name.replace(/\s+/g, "")
+
+      addCustomComponent({
+        type: componentType,
+        category: newComponentData.category,
+        label: newComponentData.name,
+        icon: newComponentData.icon,
+        allowChildren: newComponentData.allowChildren,
+        code: extractedCode,
+        defaultProps: {},
+        propDefinitions: [],
+      })
+
+      setNewComponentDialog(false)
+      setNewComponentData({
+        name: "",
+        category: "UI",
+        icon: "square",
+        allowChildren: false,
+      })
+      setExtractedCode("")
+
+      toast({
+        title: "Component added",
+        description: `${newComponentData.name} has been added to your components`,
+      })
+    } catch (error) {
+      console.error("Error adding component:", error)
+      toast({
+        title: "Error adding component",
+        description: "There was an error adding your component. Check the console for details.",
+        variant: "destructive",
+      })
+    }
   }
 
   const jsxCode = generateJSX()
@@ -379,8 +607,10 @@ export function CodeEditor() {
     navigator.clipboard
       .writeText(codeToCopy)
       .then(() => {
-        // Simple notification instead of toast
-        alert("Code copied to clipboard!")
+        toast({
+          title: "Code copied",
+          description: "Code has been copied to clipboard",
+        })
       })
       .catch(() => {
         // Fallback for older browsers
@@ -390,7 +620,10 @@ export function CodeEditor() {
         textArea.select()
         document.execCommand("copy")
         document.body.removeChild(textArea)
-        alert("Code copied to clipboard!")
+        toast({
+          title: "Code copied",
+          description: "Code has been copied to clipboard",
+        })
       })
   }
 
@@ -403,7 +636,7 @@ export function CodeEditor() {
         <html lang="en">
         <head>
           <meta charset="UTF-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <meta name="viewport" content="width=device-width, initial-scale.0">
           <title>Generated Code Preview</title>
           <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
           <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
@@ -439,43 +672,236 @@ export function CodeEditor() {
             <TabsTrigger value="ts">TypeScript</TabsTrigger>
             <TabsTrigger value="next">Next.js</TabsTrigger>
           </TabsList>
-          <TabsContent value="jsx" className="m-0 p-0 h-full">
-            <pre className="p-4 text-sm font-mono bg-background h-full overflow-auto">
-              <code>{jsxCode}</code>
-            </pre>
+          <div className="flex gap-2 ml-2">
+            <Button size="sm" variant="outline" onClick={handleCopyCode}>
+              <Copy className="h-4 w-4 mr-2" />
+              Copy
+            </Button>
+            <Button size="sm" onClick={handleRunCode}>
+              <Play className="h-4 w-4 mr-2" />
+              Run
+            </Button>
+            <Button size="sm" variant="outline" onClick={extractComponent}>
+              <Plus className="h-4 w-4 mr-2" />
+              Extract
+            </Button>
+            <Button size="sm" variant="default" onClick={applyCodeToCanvas}>
+              <Save className="h-4 w-4 mr-2" />
+              Apply
+            </Button>
+          </div>
+        </Tabs>
+      </div>
+
+      <div className="flex-1">
+        <Tabs value={activeTab} className="h-full">
+          <TabsContent value="jsx" className="h-full m-0 p-0 data-[state=active]:flex-1">
+            <Editor
+              height="100%"
+              defaultLanguage="typescript"
+              defaultValue={jsxCode}
+              theme={editorTheme}
+              options={editorOptions}
+              onChange={handleCodeChange}
+              onMount={handleEditorDidMount}
+              path="file:///main.tsx"
+            />
           </TabsContent>
 
-          <TabsContent value="css" className="m-0 p-0 h-full">
-            <pre className="p-4 text-sm font-mono bg-background h-full overflow-auto">
-              <code>{cssCode}</code>
-            </pre>
+          <TabsContent value="css" className="h-full m-0 p-0 data-[state=active]:flex-1">
+            <Editor
+              height="100%"
+              defaultLanguage="css"
+              defaultValue={cssCode}
+              theme={editorTheme}
+              options={editorOptions}
+            />
           </TabsContent>
 
-          <TabsContent value="ts" className="m-0 p-0 h-full">
-            <pre className="p-4 text-sm font-mono bg-background h-full overflow-auto">
-              <code>{tsCode}</code>
-            </pre>
+          <TabsContent value="ts" className="h-full m-0 p-0 data-[state=active]:flex-1">
+            <Editor
+              height="100%"
+              defaultLanguage="typescript"
+              defaultValue={tsCode}
+              theme={editorTheme}
+              options={editorOptions}
+            />
           </TabsContent>
 
-          <TabsContent value="next" className="m-0 p-0 h-full">
-            <pre className="p-4 text-sm font-mono bg-background h-full overflow-auto">
-              <code>{nextCode}</code>
-            </pre>
+          <TabsContent value="next" className="h-full m-0 p-0 data-[state=active]:flex-1">
+            <Editor
+              height="100%"
+              defaultLanguage="typescript"
+              defaultValue={nextCode}
+              theme={editorTheme}
+              options={editorOptions}
+            />
           </TabsContent>
         </Tabs>
-        <div className="flex gap-2 ml-2">
-          <Button size="sm" variant="outline" onClick={handleCopyCode}>
-            <Copy className="h-4 w-4 mr-2" />
-            Copy
-          </Button>
-          <Button size="sm" onClick={handleRunCode}>
-            <Play className="h-4 w-4 mr-2" />
-            Run
-          </Button>
+      </div>
+
+      <div className="flex items-center justify-between p-2 border-t">
+        <div className="flex items-center gap-2">
+          <Select value={editorTheme} onValueChange={setEditorTheme}>
+            <SelectTrigger className="w-[180px]">
+              <SelectValue placeholder="Theme" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="vs">Light</SelectItem>
+              <SelectItem value="vs-dark">Dark</SelectItem>
+              <SelectItem value="hc-black">High Contrast</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Select
+            value={editorOptions.fontSize.toString()}
+            onValueChange={(value) => setEditorOptions({ ...editorOptions, fontSize: Number.parseInt(value) })}
+          >
+            <SelectTrigger className="w-[100px]">
+              <SelectValue placeholder="Font Size" />
+            </SelectTrigger>
+            <SelectContent>
+              {[12, 14, 16, 18, 20].map((size) => (
+                <SelectItem key={size} value={size.toString()}>
+                  {size}px
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="wordWrap"
+              checked={editorOptions.wordWrap === "on"}
+              onCheckedChange={(checked) => setEditorOptions({ ...editorOptions, wordWrap: checked ? "on" : "off" })}
+            />
+            <Label htmlFor="wordWrap">Word Wrap</Label>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="minimap"
+              checked={editorOptions.minimap.enabled}
+              onCheckedChange={(checked) =>
+                setEditorOptions({
+                  ...editorOptions,
+                  minimap: { ...editorOptions.minimap, enabled: !!checked },
+                })
+              }
+            />
+            <Label htmlFor="minimap">Minimap</Label>
+          </div>
         </div>
       </div>
 
-      <ScrollArea className="flex-1">{/* The content is now inside the TabsContent components above */}</ScrollArea>
+      {/* New Component Dialog */}
+      <Dialog open={newComponentDialog} onOpenChange={setNewComponentDialog}>
+        <DialogContent className="sm:max-w-[500px]">
+          <DialogHeader>
+            <DialogTitle>Create New Component</DialogTitle>
+          </DialogHeader>
+          <div className="grid gap-4 py-4">
+            <div className="grid grid-cols-4 items-center gap-4">
+              <Label htmlFor="name" className="text-right">
+                Name
+              </Label>
+              <Input
+                id="name"
+                value={newComponentData.name}
+                onChange={(e) => setNewComponentData({ ...newComponentData, name: e.target.value })}
+                className="col-span-3"
+              />
+            </div>
+            <div className="grid grid-cols-4 items-center gap-4">
+              <Label htmlFor="category" className="text-right">
+                Category
+              </Label>
+              <Select
+                value={newComponentData.category}
+                onValueChange={(value) => setNewComponentData({ ...newComponentData, category: value })}
+              >
+                <SelectTrigger className="col-span-3">
+                  <SelectValue placeholder="Category" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="UI">UI</SelectItem>
+                  <SelectItem value="Layout">Layout</SelectItem>
+                  <SelectItem value="Form">Form</SelectItem>
+                  <SelectItem value="Navigation">Navigation</SelectItem>
+                  <SelectItem value="Data">Data</SelectItem>
+                  <SelectItem value="Custom">Custom</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid grid-cols-4 items-center gap-4">
+              <Label htmlFor="icon" className="text-right">
+                Icon
+              </Label>
+              <Select
+                value={newComponentData.icon}
+                onValueChange={(value) => setNewComponentData({ ...newComponentData, icon: value })}
+              >
+                <SelectTrigger className="col-span-3">
+                  <SelectValue placeholder="Icon" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="square">Square</SelectItem>
+                  <SelectItem value="layout">Layout</SelectItem>
+                  <SelectItem value="type">Type</SelectItem>
+                  <SelectItem value="image">Image</SelectItem>
+                  <SelectItem value="input">Input</SelectItem>
+                  <SelectItem value="navigation">Navigation</SelectItem>
+                  <SelectItem value="star">Star</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid grid-cols-4 items-center gap-4">
+              <Label htmlFor="allowChildren" className="text-right">
+                Allow Children
+              </Label>
+              <div className="col-span-3 flex items-center space-x-2">
+                <Checkbox
+                  id="allowChildren"
+                  checked={newComponentData.allowChildren}
+                  onCheckedChange={(checked) => setNewComponentData({ ...newComponentData, allowChildren: !!checked })}
+                />
+                <Label htmlFor="allowChildren">Component can contain other components</Label>
+              </div>
+            </div>
+            <div className="grid grid-cols-4 items-start gap-4">
+              <Label htmlFor="code" className="text-right pt-2">
+                Code
+              </Label>
+              <div className="col-span-3 border rounded-md overflow-hidden">
+                <Editor
+                  height="200px"
+                  defaultLanguage="typescript"
+                  value={extractedCode}
+                  theme={editorTheme}
+                  options={{
+                    minimap: { enabled: false },
+                    lineNumbers: "on",
+                    wordWrap: "on",
+                    folding: true,
+                    fontSize: 14,
+                    tabSize: 2,
+                    readOnly: false,
+                  }}
+                  onChange={(value) => setExtractedCode(value || "")}
+                />
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setNewComponentDialog(false)}>
+              Cancel
+            </Button>
+            <Button onClick={addNewComponent}>Create Component</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

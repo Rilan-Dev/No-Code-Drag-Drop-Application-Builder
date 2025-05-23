@@ -24,6 +24,7 @@ export interface ComponentDefinition {
   defaultProps: Record<string, any>
   propDefinitions: PropDefinition[]
   allowChildren: boolean
+  code?: string // For custom components
 }
 
 export interface PropDefinition {
