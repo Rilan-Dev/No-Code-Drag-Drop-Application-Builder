@@ -9,14 +9,14 @@ export const mockComponentDefinitions: ComponentDefinition[] = [
     label: "Container",
     icon: "square",
     defaultProps: {
-      className: "p-4 border border-dashed border-gray-300 rounded-md min-h-[100px] w-full",
+      className: "p-4 border border-dashed border-gray-300 rounded-md  w-full",
     },
     propDefinitions: [
       {
         name: "className",
         type: "string",
         label: "CSS Class",
-        defaultValue: "p-4 border border-dashed border-gray-300 rounded-md min-h-[100px] w-full",
+        defaultValue: "p-4 border border-dashed border-gray-300 rounded-md  w-full",
       },
     ],
     allowChildren: true,
@@ -27,7 +27,7 @@ export const mockComponentDefinitions: ComponentDefinition[] = [
     label: "Flex Container",
     icon: "layout",
     defaultProps: {
-      className: "flex gap-4 p-4 border border-dashed border-gray-300 rounded-md min-h-[100px] w-full",
+      className: "flex gap-4 p-4 border border-dashed border-gray-300 rounded-md  w-full",
       direction: "row",
     },
     propDefinitions: [
@@ -35,7 +35,7 @@ export const mockComponentDefinitions: ComponentDefinition[] = [
         name: "className",
         type: "string",
         label: "CSS Class",
-        defaultValue: "flex gap-4 p-4 border border-dashed border-gray-300 rounded-md min-h-[100px] w-full",
+        defaultValue: "flex gap-4 p-4 border border-dashed border-gray-300 rounded-md  w-full",
       },
       {
         name: "direction",
@@ -53,7 +53,7 @@ export const mockComponentDefinitions: ComponentDefinition[] = [
     label: "Grid Container",
     icon: "grid",
     defaultProps: {
-      className: "grid grid-cols-2 gap-4 p-4 border border-dashed border-gray-300 rounded-md min-h-[100px] w-full",
+      className: "grid grid-cols-2 gap-4 p-4 border border-dashed border-gray-300 rounded-md  w-full",
       columns: "2",
     },
     propDefinitions: [
@@ -61,7 +61,7 @@ export const mockComponentDefinitions: ComponentDefinition[] = [
         name: "className",
         type: "string",
         label: "CSS Class",
-        defaultValue: "grid grid-cols-2 gap-4 p-4 border border-dashed border-gray-300 rounded-md min-h-[100px] w-full",
+        defaultValue: "grid grid-cols-2 gap-4 p-4 border border-dashed border-gray-300 rounded-md  w-full",
       },
       {
         name: "columns",
@@ -744,6 +744,45 @@ export const mockComponentDefinitions: ComponentDefinition[] = [
     type: "Navbar",
     category: "Navigation",
     label: "Navigation Bar",
+    icon: "navigation",
+    defaultProps: {
+      className: "flex items-center justify-between p-4 bg-white shadow",
+      brand: "Brand",
+      sticky: false,
+    },
+    propDefinitions: [
+      {
+        name: "brand",
+        type: "string",
+        label: "Brand Text",
+        defaultValue: "Brand",
+      },
+      {
+        name: "sticky",
+        type: "boolean",
+        label: "Sticky Navigation",
+        defaultValue: false,
+      },
+      {
+        name: "backgroundColor",
+        type: "color",
+        label: "Background Color",
+        defaultValue: "#ffffff",
+      },
+      {
+        name: "className",
+        type: "string",
+        label: "CSS Class",
+        defaultValue: "flex items-center justify-between p-4 bg-white shadow",
+      },
+    ],
+    allowChildren: true,
+  },
+  // Alias Nav component (matches Navbar defaults, supports children)
+  {
+    type: "Nav",
+    category: "Navigation",
+    label: "Nav",
     icon: "navigation",
     defaultProps: {
       className: "flex items-center justify-between p-4 bg-white shadow",

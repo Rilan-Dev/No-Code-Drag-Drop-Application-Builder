@@ -3,7 +3,7 @@
  * Extracted from editor-provider for better separation of concerns
  */
 
-import { useState, useCallback } from 'react'
+import React, { useState, useCallback } from 'react'
 import type { ComponentData } from '@/types'
 import { createLogger } from '@/lib/logger'
 
@@ -82,7 +82,7 @@ export const useComponentSelection = ({
     if (onPropertiesPanelToggle) {
       onPropertiesPanelToggle(false)
     }
-  }, [selectComponentId, onSelectionChange, onPropertiesPanelToggle])
+  }, [selectedComponentId, onSelectionChange, onPropertiesPanelToggle])
 
   return {
     selectedComponentId,
