@@ -10,5 +10,10 @@ export const initialComponents: Record<string, ComponentDefinition> = mockCompon
   {} as Record<string, ComponentDefinition>,
 )
 
+// Provide aliases for common navigation element naming
+if (!initialComponents.Nav && initialComponents.Navbar) {
+  initialComponents.Nav = { ...initialComponents.Navbar, type: "Nav", label: "Nav" }
+}
+
 // Export the array version for API usage
 export { mockComponentDefinitions as componentDefinitionsArray }

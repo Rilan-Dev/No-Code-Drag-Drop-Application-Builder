@@ -2,7 +2,7 @@
 
 import type React from "react"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { useEditor } from "./editor-provider"
 import { componentAPI, handleAPIError } from "@/lib/api-client"
 import type { ComponentDefinition } from "@/types/editor"
@@ -74,6 +74,13 @@ export function Sidebar() {
   const [isMobileOpen, setIsMobileOpen] = useState(false)
   const [components, setComponents] = useState<ComponentDefinition[]>([])
   const [loading, setLoading] = useState(false)
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    if (typeof window === "undefined") return 260
+    const saved = Number.parseInt(localStorage.getItem("sidebar-width") || "", 10)
+    if (Number.isFinite(saved)) return Math.min(420, Math.max(180, saved))
+    return 260
+  })
+  const isResizingRef = useRef(false)
 
   // Load components from API
   const loadComponents = async () => {
@@ -283,11 +290,34 @@ export function Sidebar() {
     <>
       {/* Desktop Sidebar */}
       <div
-        className={`hidden md:flex border-r bg-background transition-all duration-300 ${
-          isCollapsed ? "w-16" : "w-64"
-        } h-full flex-col`}
+        className="hidden md:flex border-r bg-background transition-[width] duration-200 h-full flex-col relative"
+        style={{ width: isCollapsed ? 64 : sidebarWidth }}
       >
         <SidebarContent />
+        {!isCollapsed && (
+          <div
+            className="absolute top-0 right-0 h-full w-1 cursor-col-resize hover:bg-muted"
+            onMouseDown={(e) => {
+              isResizingRef.current = true
+              const startX = e.clientX
+              const startWidth = sidebarWidth
+              const handleMove = (moveEvent: MouseEvent) => {
+                if (!isResizingRef.current) return
+                const delta = moveEvent.clientX - startX
+                const next = Math.min(420, Math.max(180, startWidth + delta))
+                setSidebarWidth(next)
+                localStorage.setItem("sidebar-width", String(next))
+              }
+              const handleUp = () => {
+                isResizingRef.current = false
+                document.removeEventListener("mousemove", handleMove)
+                document.removeEventListener("mouseup", handleUp)
+              }
+              document.addEventListener("mousemove", handleMove)
+              document.addEventListener("mouseup", handleUp)
+            }}
+          />
+        )}
       </div>
 
       {/* Mobile Sidebar */}
