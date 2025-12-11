@@ -1,12 +1,41 @@
 import type { Config } from "tailwindcss";
 
+// Pre-generate arbitrary percent/pixel dimensions to avoid Tailwind safelist warnings
+const dimensionPrefixes = ["w", "h", "min-w", "min-h", "max-w", "max-h"]
+const percentRange = Array.from({ length: 200 }, (_, i) => i + 1) // 1%..200%
+const percentClasses = dimensionPrefixes.flatMap((prefix) => percentRange.map((n) => `${prefix}-[${n}%]`))
+const pxRange = Array.from({ length: 200 }, (_, i) => (i + 1) * 5) // 5px..1000px
+const pxClasses = dimensionPrefixes.flatMap((prefix) => pxRange.map((n) => `${prefix}-[${n}px]`))
+
 const config: Config = {
-    darkMode: ["class"],
-    content: [
+  darkMode: ["class"],
+  content: [
     "./pages/**/*.{js,ts,jsx,tsx,mdx}",
     "./components/**/*.{js,ts,jsx,tsx,mdx}",
     "./app/**/*.{js,ts,jsx,tsx,mdx}",
-    "*.{js,ts,jsx,tsx,mdx}"
+    "*.{js,ts,jsx,tsx,mdx}",
+  ],
+  safelist: [
+    // Core palette with neutrals
+    { pattern: /(bg|text|border|ring)-(red|orange|yellow|amber|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|gray|slate|neutral|zinc|stone)-(50|100|200|300|400|500|600|700|800|900)/ },
+    // Common single colors
+    { pattern: /(bg|text|border|ring)-(white|black)/ },
+    // Width/height including fractions and numbers
+    { pattern: /(w|h|min-w|min-h|max-w|max-h)-(full|screen|[0-9]+\/[0-9]+|[0-9]+)/ },
+    // Pre-generated percent widths/heights (1–200%)
+    ...percentClasses,
+    // Pre-generated pixel widths/heights (5px–1000px)
+    ...pxClasses,
+    // Spacing utilities
+    { pattern: /(p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr)-(0|1|2|3|4|5|6|7|8|9|10|11|12)/ },
+    // Gap utilities
+    { pattern: /(gap)-(0|1|2|3|4|5|6|7|8|9|10|11|12)/ },
+    // Display helpers
+    { pattern: /(flex|grid|hidden|inline-block|inline-flex)/ },
+    // Text helpers often authored in the code editor
+    { pattern: /(text|font)-(xs|sm|base|lg|xl|2xl|3xl|4xl|5xl|semibold|bold|medium|normal)/ },
+    // Whitespace utilities (aliases for nowrap, etc.)
+    { pattern: /(whitespace|text)-(nowrap|pre|pre-wrap)/ },
   ],
   theme: {
   	extend: {

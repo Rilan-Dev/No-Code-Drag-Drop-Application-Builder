@@ -1,8 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { mockProjects } from "@/lib/mock-data"
-
-// In-memory storage for projects (in production, use a database)
-const projects = [...mockProjects]
+import { projectStore as projects } from "@/lib/data-store"
 
 export async function GET(request: NextRequest) {
   try {

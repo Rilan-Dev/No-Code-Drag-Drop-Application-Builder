@@ -7,6 +7,7 @@ import type {
   ComponentSearchParams,
   ApiError,
   PaginationParams,
+  ComponentData,
 } from "@/types"
 
 const API_BASE_URL = "/api"
@@ -122,28 +123,22 @@ export const componentAPI = {
    * Validate component definition
    */
   async validate(component: ComponentDefinition): Promise<ApiResponse<{ isValid: boolean; errors: string[] }>> {
-    return makeRequest<ApiResponse<{ isValid: boolean; errors: string[] }>>(
-      `${API_BASE_URL}/components/validate`,
-      {
-        method: "POST",
-        body: JSON.stringify(component),
-      },
-    )
+    const errors: string[] = []
+    if (!component.type) errors.push("type is required")
+    if (!component.label) errors.push("label is required")
+    if (!component.category) errors.push("category is required")
+
+    return {
+      success: errors.length === 0,
+      data: { isValid: errors.length === 0, errors },
+    }
   },
 
   /**
    * Search components by text query
    */
   async search(query: string, params?: PaginationParams): Promise<ApiResponse<ComponentDefinition[]>> {
-    const searchParams = new URLSearchParams()
-    searchParams.append("q", query)
-
-    if (params?.page) searchParams.append("page", params.page.toString())
-    if (params?.limit) searchParams.append("limit", params.limit.toString())
-    if (params?.offset) searchParams.append("offset", params.offset.toString())
-
-    const url = `${API_BASE_URL}/components/search?${searchParams}`
-    return makeRequest<ApiResponse<ComponentDefinition[]>>(url)
+    return componentAPI.getAll({ ...params, search: query })
   },
 }
 
@@ -209,14 +204,11 @@ export const projectAPI = {
     id: string,
     params?: PaginationParams,
   ): Promise<ApiResponse<ComponentData[]>> {
-    const searchParams = new URLSearchParams()
-
-    if (params?.page) searchParams.append("page", params.page.toString())
-    if (params?.limit) searchParams.append("limit", params.limit.toString())
-    if (params?.offset) searchParams.append("offset", params.offset.toString())
-
-    const url = `${API_BASE_URL}/projects/${encodeURIComponent(id)}/components${searchParams.toString() ? `?${searchParams.toString()}` : ''}`
-    return makeRequest<ApiResponse<ComponentData[]>>(url)
+    return Promise.resolve({
+      success: false,
+      error: "Project components API is not implemented in the local mock API.",
+      data: [] as any,
+    })
   },
 
   /**
@@ -226,10 +218,10 @@ export const projectAPI = {
     id: string,
     component: ComponentData,
   ): Promise<ApiResponse<ComponentData>> {
-    const url = `${API_BASE_URL}/projects/${encodeURIComponent(id)}/components`
-    return makeRequest<ApiResponse<ComponentData>>(url, {
-      method: "POST",
-      body: JSON.stringify(component),
+    return Promise.resolve({
+      success: false,
+      error: "Project component creation is not implemented in the local mock API.",
+      data: component,
     })
   },
 
@@ -241,10 +233,10 @@ export const projectAPI = {
     componentId: string,
     updates: Partial<ComponentData>,
   ): Promise<ApiResponse<ComponentData>> {
-    const url = `${API_BASE_URL}/projects/${encodeURIComponent(projectId)}/components/${encodeURIComponent(componentId)}`
-    return makeRequest<ApiResponse<ComponentData>>(url, {
-      method: "PUT",
-      body: JSON.stringify(updates),
+    return Promise.resolve({
+      success: false,
+      error: "Project component updates are not implemented in the local mock API.",
+      data: updates as ComponentData,
     })
   },
 
@@ -252,9 +244,10 @@ export const projectAPI = {
    * Remove component from project
    */
   async removeComponent(projectId: string, componentId: string): Promise<ApiResponse<ComponentData>> {
-    const url = `${API_BASE_URL}/projects/${encodeURIComponent(projectId)}/components/${encodeURIComponent(componentId)}`
-    return makeRequest<ApiResponse<ComponentData>>(url, {
-      method: "DELETE",
+    return Promise.resolve({
+      success: false,
+      error: "Project component deletion is not implemented in the local mock API.",
+      data: {} as ComponentData,
     })
   },
 
@@ -262,10 +255,10 @@ export const projectAPI = {
    * Duplicate a project
    */
   async duplicate(id: string, name?: string): Promise<ApiResponse<Project>> {
-    const url = `${API_BASE_URL}/projects/${encodeURIComponent(id)}/duplicate`
-    return makeRequest<ApiResponse<Project>>(url, {
-      method: "POST",
-      body: JSON.stringify(name ? { name } : {}),
+    return Promise.resolve({
+      success: false,
+      error: "Project duplication is not implemented in the local mock API.",
+      data: {} as Project,
     })
   },
 
@@ -273,25 +266,21 @@ export const projectAPI = {
    * Export project
    */
   async export(id: string, format: 'json' | 'jsx' | 'zip' = 'json'): Promise<ApiResponse<{ url: string; filename: string }>> {
-    const url = `${API_BASE_URL}/projects/${encodeURIComponent(id)}/export?format=${format}`
-    return makeRequest<ApiResponse<{ url: string; filename: string }>>(url)
+    return Promise.resolve({
+      success: false,
+      error: "Project export is not implemented in the local mock API.",
+      data: { url: "", filename: "" },
+    })
   },
 
   /**
    * Import project
    */
   async import(file: File, name?: string): Promise<ApiResponse<Project>> {
-    const formData = new FormData()
-    formData.append('file', file)
-
-    if (name) {
-      formData.append('name', name)
-    }
-
-    const url = `${API_BASE_URL}/projects/import`
-    return makeRequest<ApiResponse<Project>>(url, {
-      method: "POST",
-      body: formData, // Don't set Content-Type for FormData
+    return Promise.resolve({
+      success: false,
+      error: "Project import is not implemented in the local mock API.",
+      data: {} as Project,
     })
   },
 }

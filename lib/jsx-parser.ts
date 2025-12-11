@@ -9,10 +9,15 @@ export function parseJSX(code: string, currentPageId = "page-1"): ComponentData[
   const components: ComponentData[] = []
 
   // Extract the return statement from the component
-  const returnMatch = code.match(/return\s*$$\s*([\s\S]*?)\s*$$/)
-  if (!returnMatch) return components
+  // Match: return ( ... ) or return <...>
+  const returnMatch =
+    code.match(/return\s*\(\s*([\s\S]*?)\s*\)/) ||
+    code.match(/return\s+(<[\s\S]*?>)/)
 
-  const jsxContent = returnMatch[1]
+  // Fallback: if no return was found, try to find a template literal block (e.g., DEFAULT_SNIPPET)
+  const snippetMatch = code.match(/`([\s\S]*?)`/)
+
+  const jsxContent = returnMatch?.[1] || snippetMatch?.[1] || code
 
   // Simple regex to find components - this is a basic implementation
   // A real implementation would use a proper JSX parser
@@ -46,6 +51,8 @@ export function parseJSX(code: string, currentPageId = "page-1"): ComponentData[
     else if (tagName === "footer") componentType = "Footer"
     else if (tagName === "hr") componentType = "Divider"
     else if (tagName === "span") componentType = "Badge"
+    else if (tagName === "label") componentType = "Label"
+    else if (tagName === "textarea") componentType = "Textarea"
     else if (tagName === "a") componentType = "Link"
     else if (
       tagName === "h1" ||
@@ -126,6 +133,24 @@ export function parseJSX(code: string, currentPageId = "page-1"): ComponentData[
     // Recursively parse children
     if (children && !isVoidTag) {
       const childComponents = parseJSX(`function Component() { return (${children}) }`, currentPageId)
+
+      // If no JSX child components were found but there is text content, capture it as a Text node
+      const rawText = children.trim()
+      const textOnlyComponents = ["Text", "Button", "Heading", "Badge", "Link", "Label"]
+      if (childComponents.length === 0 && rawText && !textOnlyComponents.includes(componentType)) {
+        const textId = uuidv4()
+        const textComponent: ComponentData = {
+          id: textId,
+          type: "Text",
+          props: { text: rawText },
+          children: [],
+          style: {},
+          parentId: componentId,
+          pageId: currentPageId,
+        }
+        components.push(textComponent)
+        component.children.push(textId)
+      }
 
       // Update parent-child relationships
       childComponents.forEach((child) => {

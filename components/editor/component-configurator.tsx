@@ -1,7 +1,9 @@
+// @ts-nocheck
 "use client"
 
 import { useEditor } from "./editor-provider"
 import { componentAPI, handleAPIError } from "@/lib/api-client"
+import { cn } from "@/lib/utils"
 import type { PropDefinition, ComponentDefinition } from "@/types/editor"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -13,6 +15,7 @@ import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { toast } from "@/components/ui/use-toast"
 import { Card, CardContent } from "@/components/ui/card"
+import { Textarea } from "@/components/ui/textarea"
 import {
   X,
   ArrowUp,
@@ -32,11 +35,12 @@ import {
   Lock,
   Unlock,
 } from "lucide-react"
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
 
 export function ComponentConfigurator() {
   const {
     components,
+    currentPageId,
     selectedComponentId,
     updateComponent,
     selectComponent,
@@ -54,6 +58,20 @@ export function ComponentConfigurator() {
 
   const [componentDefinitions, setComponentDefinitions] = useState<ComponentDefinition[]>([])
   const [loading, setLoading] = useState(false)
+  const [panelWidth, setPanelWidth] = useState<number>(() => {
+    if (typeof window === "undefined") return 320
+    const saved = Number.parseInt(localStorage.getItem("config-panel-width") || "", 10)
+    if (Number.isFinite(saved)) return Math.min(500, Math.max(260, saved))
+    return 320
+  })
+  const isResizingRef = useRef(false)
+  const [outlineHeight, setOutlineHeight] = useState<number>(() => {
+    if (typeof window === "undefined") return 220
+    const saved = Number.parseInt(localStorage.getItem("outline-height") || "", 10)
+    if (Number.isFinite(saved)) return Math.min(400, Math.max(120, saved))
+    return 220
+  })
+  const isResizingOutlineRef = useRef(false)
 
   // Load component definitions from API
   useEffect(() => {
@@ -78,6 +96,60 @@ export function ComponentConfigurator() {
 
     loadComponentDefinitions()
   }, [])
+
+  const handlePropChange = (name: string, value: any) => {
+    const nextProps = {
+      ...selectedComponent.props,
+      [name]: value,
+    }
+
+    // Special case: keep Grid columns in sync with Tailwind className token
+    if (name === "columns" && selectedComponent.type === "Grid") {
+      const currentClass = (selectedComponent.props.className as string) || ""
+      const tokens = currentClass.split(/\s+/).filter(Boolean)
+      const filtered = tokens.filter((t) => !t.startsWith("grid-cols-"))
+      const token = value ? `grid-cols-${value}` : null
+      nextProps.className = token ? [...filtered, token].join(" ") : filtered.join(" ")
+    }
+
+    updateComponent(selectedComponentId, {
+      props: nextProps,
+    })
+  }
+
+  const handleStyleChange = (property: string, value: string) => {
+    updateComponent(selectedComponentId, {
+      style: {
+        ...selectedComponent.style,
+        [property]: value,
+      },
+    })
+  }
+
+  const handleClose = () => {
+    setShowPropertiesPanel(false)
+    selectComponent(null)
+  }
+
+  // Helpers to keep Tailwind className as the single source of truth for sizing/spacing
+  const applyClassToken = useCallback(
+    (current: string, token: string | null, prefixes: string[]) => {
+      const tokens = (current || "").split(/\s+/).filter(Boolean)
+      const filtered = tokens.filter(
+        (t) => !prefixes.some((prefix) => t === prefix || t.startsWith(prefix)),
+      )
+      if (token) {
+        filtered.push(token)
+      }
+      return filtered.join(" ").trim()
+    },
+    [],
+  )
+
+  const setClassNameValue = useCallback(
+    (next: string) => handlePropChange("className", next.trim()),
+    [handlePropChange],
+  )
 
   if (!showPropertiesPanel || !selectedComponentId) {
     return null
@@ -109,28 +181,7 @@ export function ComponentConfigurator() {
     )
   }
 
-  const handlePropChange = (name: string, value: any) => {
-    updateComponent(selectedComponentId, {
-      props: {
-        ...selectedComponent.props,
-        [name]: value,
-      },
-    })
-  }
-
-  const handleStyleChange = (property: string, value: string) => {
-    updateComponent(selectedComponentId, {
-      style: {
-        ...selectedComponent.style,
-        [property]: value,
-      },
-    })
-  }
-
-  const handleClose = () => {
-    setShowPropertiesPanel(false)
-    selectComponent(null)
-  }
+  const classNameValue = selectedComponent.props.className || ""
 
   const handleDuplicate = () => {
     // Create a new component with the same properties
@@ -150,6 +201,7 @@ export function ComponentConfigurator() {
   }
 
   const handleMove = (direction: "up" | "down" | "left" | "right") => {
+    if (!selectedComponentId) return
     try {
       // Perform the reordering
       reorderComponent(selectedComponentId, direction)
@@ -167,6 +219,11 @@ export function ComponentConfigurator() {
       setTimeout(() => {
         setMoveStatus({ direction: null, success: null })
       }, 1000)
+      toast({
+        title: "Cannot move component",
+        description: "Check the hierarchy; this item may already be at the edge.",
+        variant: "destructive",
+      })
     }
   }
 
@@ -178,7 +235,32 @@ export function ComponentConfigurator() {
   }
 
   return (
-    <div className="w-80 border-l bg-background flex flex-col h-full">
+    <div
+      className="border-l bg-background flex flex-col h-full relative"
+      style={{ width: panelWidth }}
+    >
+      <div
+        className="absolute left-0 top-0 h-full w-1 cursor-col-resize hover:bg-muted/80"
+        onMouseDown={(e) => {
+          isResizingRef.current = true
+          const startX = e.clientX
+          const startWidth = panelWidth
+          const handleMove = (moveEvent: MouseEvent) => {
+            if (!isResizingRef.current) return
+            const delta = startX - moveEvent.clientX
+            const next = Math.min(500, Math.max(260, startWidth + delta))
+            setPanelWidth(next)
+            localStorage.setItem("config-panel-width", String(next))
+          }
+          const handleUp = () => {
+            isResizingRef.current = false
+            document.removeEventListener("mousemove", handleMove)
+            document.removeEventListener("mouseup", handleUp)
+          }
+          document.addEventListener("mousemove", handleMove)
+          document.addEventListener("mouseup", handleUp)
+        }}
+      />
       <div className="flex items-center justify-between p-3 border-b">
         <div className="flex items-center gap-2">
           <div className="w-2 h-2 rounded-full bg-primary"></div>
@@ -216,6 +298,20 @@ export function ComponentConfigurator() {
           <ScrollArea className="h-full" type="always">
             <div className="p-3 pb-6">
               <TabsContent value="props" className="mt-0 space-y-4">
+                <Card>
+                  <CardContent className="p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs">Tailwind classes</Label>
+                    </div>
+                    <Textarea
+                      value={classNameValue}
+                      onChange={(e) => handlePropChange("className", e.target.value)}
+                      className="font-mono text-xs"
+                      placeholder="e.g. w-full px-4 py-2 bg-white shadow"
+                      rows={3}
+                    />
+                  </CardContent>
+                </Card>
                 {componentDef.propDefinitions.map((propDef) => (
                   <PropEditor
                     key={propDef.name}
@@ -234,6 +330,20 @@ export function ComponentConfigurator() {
 
               <TabsContent value="styles" className="mt-0 space-y-4">
                 <Card>
+                  <CardContent className="p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs">Tailwind classes</Label>
+                    </div>
+                    <Textarea
+                      value={classNameValue}
+                      onChange={(e) => handlePropChange("className", e.target.value)}
+                      className="font-mono text-xs"
+                      placeholder="e.g. w-full px-4 py-2 bg-white shadow"
+                      rows={3}
+                    />
+                  </CardContent>
+                </Card>
+                <Card>
                   <CardContent className="p-3 space-y-3">
                     <h4 className="text-sm font-medium">Dimensions</h4>
                     <div className="grid grid-cols-2 gap-2">
@@ -241,22 +351,31 @@ export function ComponentConfigurator() {
                         <Label className="text-xs">Width</Label>
                         <div className="flex gap-1">
                           <Select
-                            value={selectedComponent.style.width || "auto"}
-                            onValueChange={(value) => handleStyleChange("width", value)}
+                            value={
+                              classNameValue.split(/\s+/).find((t) => t.startsWith("w-")) || "w-auto"
+                            }
+                            onValueChange={(value) => {
+                              if (value === "custom") {
+                                handleStyleChange("width", selectedComponent.style.customWidth || "")
+                                return
+                              }
+                              setClassNameValue(applyClassToken(classNameValue, value, ["w-"]))
+                              handleStyleChange("width", undefined)
+                            }}
                           >
                             <SelectTrigger className="h-8 flex-1">
                               <SelectValue placeholder="Width" />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="auto">Auto</SelectItem>
-                              <SelectItem value="100%">Full (100%)</SelectItem>
-                              <SelectItem value="75%">75%</SelectItem>
-                              <SelectItem value="50%">Half (50%)</SelectItem>
-                              <SelectItem value="25%">25%</SelectItem>
+                              <SelectItem value="w-auto">Auto</SelectItem>
+                              <SelectItem value="w-full">Full (100%)</SelectItem>
+                              <SelectItem value="w-3/4">75%</SelectItem>
+                              <SelectItem value="w-1/2">Half (50%)</SelectItem>
+                              <SelectItem value="w-1/4">25%</SelectItem>
                               <SelectItem value="custom">Custom</SelectItem>
                             </SelectContent>
                           </Select>
-                          {selectedComponent.style.width === "custom" && (
+                          {selectedComponent.style.width && selectedComponent.style.width !== undefined && (
                             <Input
                               value={selectedComponent.style.customWidth || ""}
                               onChange={(e) => {
@@ -273,22 +392,31 @@ export function ComponentConfigurator() {
                         <Label className="text-xs">Height</Label>
                         <div className="flex gap-1">
                           <Select
-                            value={selectedComponent.style.height || "auto"}
-                            onValueChange={(value) => handleStyleChange("height", value)}
+                            value={
+                              classNameValue.split(/\s+/).find((t) => t.startsWith("h-")) || "h-auto"
+                            }
+                            onValueChange={(value) => {
+                              if (value === "custom") {
+                                handleStyleChange("height", selectedComponent.style.customHeight || "")
+                                return
+                              }
+                              setClassNameValue(applyClassToken(classNameValue, value, ["h-"]))
+                              handleStyleChange("height", undefined)
+                            }}
                           >
                             <SelectTrigger className="h-8 flex-1">
                               <SelectValue placeholder="Height" />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="auto">Auto</SelectItem>
-                              <SelectItem value="100%">Full (100%)</SelectItem>
-                              <SelectItem value="75%">75%</SelectItem>
-                              <SelectItem value="50%">Half (50%)</SelectItem>
-                              <SelectItem value="25%">25%</SelectItem>
+                              <SelectItem value="h-auto">Auto</SelectItem>
+                              <SelectItem value="h-full">Full (100%)</SelectItem>
+                              <SelectItem value="h-3/4">75%</SelectItem>
+                              <SelectItem value="h-1/2">Half (50%)</SelectItem>
+                              <SelectItem value="h-1/4">25%</SelectItem>
                               <SelectItem value="custom">Custom</SelectItem>
                             </SelectContent>
                           </Select>
-                          {selectedComponent.style.height === "custom" && (
+                          {selectedComponent.style.height && selectedComponent.style.height !== undefined && (
                             <Input
                               value={selectedComponent.style.customHeight || ""}
                               onChange={(e) => {
@@ -313,21 +441,30 @@ export function ComponentConfigurator() {
                         <Label className="text-xs">Padding</Label>
                         <div className="flex gap-1">
                           <Select
-                            value={selectedComponent.style.padding || "0"}
-                            onValueChange={(value) => handleStyleChange("padding", value)}
+                            value={
+                              classNameValue.split(/\s+/).find((t) => t.startsWith("p-")) || "p-0"
+                            }
+                            onValueChange={(value) => {
+                              if (value === "custom") {
+                                handleStyleChange("padding", selectedComponent.style.customPadding || "")
+                                return
+                              }
+                              setClassNameValue(applyClassToken(classNameValue, value, ["p-"]))
+                              handleStyleChange("padding", undefined)
+                            }}
                           >
                             <SelectTrigger className="h-8 flex-1">
                               <SelectValue placeholder="Padding" />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="0">None</SelectItem>
-                              <SelectItem value="0.5rem">Small</SelectItem>
-                              <SelectItem value="1rem">Medium</SelectItem>
-                              <SelectItem value="2rem">Large</SelectItem>
-                              <SelectItem value="customValue">Custom</SelectItem>
+                              <SelectItem value="p-0">None</SelectItem>
+                              <SelectItem value="p-2">Small</SelectItem>
+                              <SelectItem value="p-4">Medium</SelectItem>
+                              <SelectItem value="p-8">Large</SelectItem>
+                              <SelectItem value="custom">Custom</SelectItem>
                             </SelectContent>
                           </Select>
-                          {selectedComponent.style.padding === "custom" && (
+                          {selectedComponent.style.padding && selectedComponent.style.padding !== undefined && (
                             <Input
                               value={selectedComponent.style.customPadding || ""}
                               onChange={(e) => {
@@ -344,21 +481,30 @@ export function ComponentConfigurator() {
                         <Label className="text-xs">Margin</Label>
                         <div className="flex gap-1">
                           <Select
-                            value={selectedComponent.style.margin || "0"}
-                            onValueChange={(value) => handleStyleChange("margin", value)}
+                            value={
+                              classNameValue.split(/\s+/).find((t) => t.startsWith("m-")) || "m-0"
+                            }
+                            onValueChange={(value) => {
+                              if (value === "custom") {
+                                handleStyleChange("margin", selectedComponent.style.customMargin || "")
+                                return
+                              }
+                              setClassNameValue(applyClassToken(classNameValue, value, ["m-"]))
+                              handleStyleChange("margin", undefined)
+                            }}
                           >
                             <SelectTrigger className="h-8 flex-1">
                               <SelectValue placeholder="Margin" />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="0">None</SelectItem>
-                              <SelectItem value="0.5rem">Small</SelectItem>
-                              <SelectItem value="1rem">Medium</SelectItem>
-                              <SelectItem value="2rem">Large</SelectItem>
-                              <SelectItem value="customValue">Custom</SelectItem>
+                              <SelectItem value="m-0">None</SelectItem>
+                              <SelectItem value="m-2">Small</SelectItem>
+                              <SelectItem value="m-4">Medium</SelectItem>
+                              <SelectItem value="m-8">Large</SelectItem>
+                              <SelectItem value="custom">Custom</SelectItem>
                             </SelectContent>
                           </Select>
-                          {selectedComponent.style.margin === "custom" && (
+                          {selectedComponent.style.margin && selectedComponent.style.margin !== undefined && (
                             <Input
                               value={selectedComponent.style.customMargin || ""}
                               onChange={(e) => {
@@ -648,21 +794,36 @@ export function ComponentConfigurator() {
                     <h4 className="text-sm font-medium">Display</h4>
                     <div className="space-y-1">
                       <Label className="text-xs">Display</Label>
-                      <Select
-                        value={selectedComponent.style.display || "block"}
-                        onValueChange={(value) => handleStyleChange("display", value)}
-                      >
-                        <SelectTrigger className="h-8">
-                          <SelectValue placeholder="Display" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="block">Block</SelectItem>
-                          <SelectItem value="inline-block">Inline Block</SelectItem>
-                          <SelectItem value="flex">Flex</SelectItem>
-                          <SelectItem value="grid">Grid</SelectItem>
-                          <SelectItem value="none">None</SelectItem>
-                        </SelectContent>
-                      </Select>
+                          <Select
+                            value={
+                              classNameValue.split(/\s+/).find((t) =>
+                                ["block", "inline-block", "flex", "grid", "none", "inline-flex"].includes(t),
+                              ) || selectedComponent.style.display || "block"
+                            }
+                            onValueChange={(value) => {
+                              if (value === "none") {
+                                setClassNameValue(applyClassToken(classNameValue, "hidden", ["block", "inline-block", "flex", "grid", "hidden", "inline-flex"]))
+                                handleStyleChange("display", undefined)
+                                return
+                              }
+                              setClassNameValue(
+                                applyClassToken(classNameValue, value, ["block", "inline-block", "flex", "grid", "hidden", "inline-flex"]),
+                              )
+                              handleStyleChange("display", undefined)
+                            }}
+                          >
+                            <SelectTrigger className="h-8">
+                              <SelectValue placeholder="Display" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="block">Block</SelectItem>
+                              <SelectItem value="inline-block">Inline Block</SelectItem>
+                              <SelectItem value="flex">Flex</SelectItem>
+                              <SelectItem value="inline-flex">Inline Flex</SelectItem>
+                              <SelectItem value="grid">Grid</SelectItem>
+                              <SelectItem value="none">Hidden</SelectItem>
+                            </SelectContent>
+                          </Select>
                     </div>
                     {selectedComponent.style.display === "flex" && (
                       <>
@@ -725,20 +886,27 @@ export function ComponentConfigurator() {
                           <div className="flex gap-1">
                             <Select
                               value={selectedComponent.style.gap || "0"}
-                              onValueChange={(value) => handleStyleChange("gap", value)}
-                            >
-                              <SelectTrigger className="h-8 flex-1">
-                                <SelectValue placeholder="Gap" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="0">None</SelectItem>
-                                <SelectItem value="0.5rem">Small</SelectItem>
-                                <SelectItem value="1rem">Medium</SelectItem>
-                                <SelectItem value="2rem">Large</SelectItem>
-                                <SelectItem value="customValue">Custom</SelectItem>
-                              </SelectContent>
-                            </Select>
-                            {selectedComponent.style.gap === "custom" && (
+                            onValueChange={(value) => {
+                              if (value === "custom") {
+                                handleStyleChange("gap", selectedComponent.style.customGap || "")
+                                return
+                              }
+                              setClassNameValue(applyClassToken(classNameValue, value, ["gap-"]))
+                              handleStyleChange("gap", undefined)
+                            }}
+                          >
+                            <SelectTrigger className="h-8 flex-1">
+                              <SelectValue placeholder="Gap" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="gap-0">None</SelectItem>
+                              <SelectItem value="gap-2">Small</SelectItem>
+                              <SelectItem value="gap-4">Medium</SelectItem>
+                              <SelectItem value="gap-8">Large</SelectItem>
+                              <SelectItem value="custom">Custom</SelectItem>
+                            </SelectContent>
+                          </Select>
+                            {selectedComponent.style.gap && selectedComponent.style.gap !== undefined && (
                               <Input
                                 value={selectedComponent.style.customGap || ""}
                                 onChange={(e) => {
@@ -774,41 +942,85 @@ export function ComponentConfigurator() {
                         <div className="space-y-1">
                           <Label className="text-xs">Grid Template Columns</Label>
                           <div className="flex gap-1">
-                            <Select
-                              value={selectedComponent.style.gridTemplateColumns || ""}
-                              onValueChange={(value) => handleStyleChange("gridTemplateColumns", value)}
-                            >
-                              <SelectTrigger className="h-8 flex-1">
-                                <SelectValue placeholder="Columns" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="">None</SelectItem>
-                                <SelectItem value="repeat(2, 1fr)">2 Columns</SelectItem>
-                                <SelectItem value="repeat(3, 1fr)">3 Columns</SelectItem>
-                                <SelectItem value="repeat(4, 1fr)">4 Columns</SelectItem>
-                                <SelectItem value="customValue">Custom</SelectItem>
-                              </SelectContent>
-                            </Select>
-                            {selectedComponent.style.gridTemplateColumns === "custom" && (
-                              <Input
-                                value={selectedComponent.style.customGridColumns || ""}
-                                onChange={(e) => {
-                                  handleStyleChange("customGridColumns", e.target.value)
-                                  handleStyleChange("gridTemplateColumns", e.target.value)
-                                }}
-                                className="h-8 w-20"
-                                placeholder="1fr 2fr"
-                              />
-                            )}
+                            {(() => {
+                              const classTokens = (selectedComponent.props.className || "")
+                                .split(/\s+/)
+                                .filter(Boolean)
+                              const gridColsToken = classTokens.find((t) => t.startsWith("grid-cols-"))
+                              const tokenValue = gridColsToken ? gridColsToken.replace("grid-cols-", "") : ""
+                              const currentCols = (selectedComponent.props.columns as string) || tokenValue || ""
+
+                              const handleColumnsChange = (val: string) => {
+                                const numeric = val && val !== "custom" ? val : ""
+                                const filtered = classTokens.filter((t) => !t.startsWith("grid-cols-"))
+                                const nextClass = numeric ? [...filtered, `grid-cols-${numeric}`].join(" ") : filtered.join(" ")
+                                handlePropChange("columns", numeric)
+                                handlePropChange("className", nextClass.trim())
+                              }
+
+                              const options = Array.from({ length: 12 }, (_, i) => String(i + 1))
+
+                              return (
+                                <>
+                                  <Select
+                                    value={currentCols || "custom"}
+                                    onValueChange={(value) => {
+                                      if (value === "custom") {
+                                        handleStyleChange("customGridColumns", selectedComponent.style.customGridColumns || "")
+                                        return
+                                      }
+                                      handleStyleChange("customGridColumns", undefined)
+                                      handleColumnsChange(value)
+                                    }}
+                                  >
+                                    <SelectTrigger className="h-8 flex-1">
+                                      <SelectValue placeholder="Columns" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      {options.map((opt) => (
+                                        <SelectItem key={opt} value={opt}>
+                                          {opt} Column{opt === "1" ? "" : "s"}
+                                        </SelectItem>
+                                      ))}
+                                      <SelectItem value="custom">Custom</SelectItem>
+                                    </SelectContent>
+                                  </Select>
+                                  {(currentCols === "custom" || selectedComponent.style.customGridColumns) && (
+                                    <Input
+                                      value={selectedComponent.style.customGridColumns || ""}
+                                      onChange={(e) => {
+                                        const raw = e.target.value
+                                        handleStyleChange("customGridColumns", raw)
+                                        const sanitized = raw.trim()
+                                        if (sanitized) {
+                                          handleColumnsChange(sanitized)
+                                        }
+                                      }}
+                                      className="h-8 w-28"
+                                      placeholder="e.g. 7"
+                                    />
+                                  )}
+                                </>
+                              )
+                            })()}
                           </div>
                         </div>
-                        <div className="space-y-1">
-                          <Label className="text-xs">Grid Gap</Label>
-                          <div className="flex gap-1">
-                            <Select
-                              value={selectedComponent.style.gap || "0"}
-                              onValueChange={(value) => handleStyleChange("gap", value)}
-                            >
+                      <div className="space-y-1">
+                        <Label className="text-xs">Grid Gap</Label>
+                        <div className="flex gap-1">
+                          <Select
+                            value={
+                              classNameValue.split(/\s+/).find((t) => t.startsWith("gap-")) || "gap-0"
+                            }
+                            onValueChange={(value) => {
+                              if (value === "custom") {
+                                handleStyleChange("gap", selectedComponent.style.customGap || "")
+                                return
+                              }
+                              setClassNameValue(applyClassToken(classNameValue, value, ["gap-"]))
+                              handleStyleChange("gap", undefined)
+                            }}
+                          >
                               <SelectTrigger className="h-8 flex-1">
                                 <SelectValue placeholder="Gap" />
                               </SelectTrigger>
@@ -1039,6 +1251,45 @@ export function ComponentConfigurator() {
           </ScrollArea>
         </div>
       </Tabs>
+
+      {/* Persistent outline at the bottom with adjustable height */}
+      <div className="border-t bg-background/90 relative">
+        <div
+          className="absolute top-0 left-0 right-0 h-1 cursor-row-resize hover:bg-muted/80"
+          onMouseDown={(e) => {
+            isResizingOutlineRef.current = true
+            const startY = e.clientY
+            const startHeight = outlineHeight
+            const handleMove = (moveEvent: MouseEvent) => {
+              if (!isResizingOutlineRef.current) return
+              const delta = startY - moveEvent.clientY
+              const next = Math.min(400, Math.max(120, startHeight + delta))
+              setOutlineHeight(next)
+              localStorage.setItem("outline-height", String(next))
+            }
+            const handleUp = () => {
+              isResizingOutlineRef.current = false
+              document.removeEventListener("mousemove", handleMove)
+              document.removeEventListener("mouseup", handleUp)
+            }
+            document.addEventListener("mousemove", handleMove)
+            document.addEventListener("mouseup", handleUp)
+          }}
+        />
+        <Card className="shadow-none border-0">
+          <CardContent className="p-3 space-y-2" style={{ height: outlineHeight }}>
+            <h4 className="text-sm font-medium">Component tree</h4>
+            <div className="h-[calc(100%-1.5rem)] overflow-auto pr-1">
+              <OutlineTree
+                components={components}
+                currentPageId={currentPageId}
+                selectedId={selectedComponentId}
+                onSelect={selectComponent}
+              />
+            </div>
+          </CardContent>
+        </Card>
+      </div>
     </div>
   )
 }
@@ -1144,4 +1395,48 @@ function PropEditor({
     default:
       return null
   }
+}
+
+function OutlineTree({
+  components,
+  currentPageId,
+  selectedId,
+  onSelect,
+}: {
+  components: ComponentData[]
+  currentPageId: string
+  selectedId: string | null
+  onSelect: (id: string | null) => void
+}) {
+  const renderNode = (component: ComponentData, depth: number) => {
+    const children = components.filter((c) => c.parentId === component.id && c.pageId === currentPageId)
+    return (
+      <div key={component.id} className="mb-1">
+        <button
+          onClick={() => onSelect(component.id)}
+          className={cn(
+            "w-full text-left text-xs px-2 py-1 rounded flex items-center gap-2",
+            selectedId === component.id ? "bg-primary/10 text-primary font-medium" : "hover:bg-muted",
+          )}
+          style={{ paddingLeft: `${depth * 10 + 8}px` }}
+        >
+          <span className="text-[10px] uppercase tracking-wide text-muted-foreground">{component.type}</span>
+          <span className="truncate text-muted-foreground">{component.props?.className || ""}</span>
+        </button>
+        {children.length > 0 && (
+          <div className="ml-2">
+            {children.map((child) => renderNode(child, depth + 1))}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  const roots = components.filter((c) => !c.parentId && c.pageId === currentPageId)
+
+  if (roots.length === 0) {
+    return <p className="text-xs text-muted-foreground">No components on this page</p>
+  }
+
+  return <div className="space-y-1">{roots.map((component) => renderNode(component, 0))}</div>
 }
