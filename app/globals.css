@@ -75,6 +75,16 @@
   }
 }
 
+/* Utility aliases to support common authoring mistakes from the code editor */
+@layer utilities {
+  .text-nowrap {
+    white-space: nowrap;
+  }
+  .flex-column {
+    flex-direction: column;
+  }
+}
+
 .bg-grid-pattern {
   background-image: linear-gradient(to right, rgba(0, 0, 0, 0.1) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(0, 0, 0, 0.1) 1px, transparent 1px);
