@@ -1,9 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { mockComponentDefinitions } from "@/lib/mock-data"
-import type { ComponentDefinition } from "@/types/editor"
-
-// In-memory storage for component definitions (in production, use a database)
-const componentDefinitions: ComponentDefinition[] = [...mockComponentDefinitions]
+import { componentStore as componentDefinitions } from "@/lib/data-store"
 
 export async function GET(request: NextRequest) {
   try {

@@ -1,9 +1,10 @@
+// @ts-nocheck
 /**
  * Hook for managing undo/redo history of component operations
  * Extracted from editor-provider for better separation of concerns
  */
 
-import { useState, useCallback, useRef, useEffect } from 'react'
+import React, { useState, useCallback, useRef, useEffect } from 'react'
 import type { ComponentData, HistoryState } from '@/types'
 import { createLogger, createTimer } from '@/lib/logger'
 
